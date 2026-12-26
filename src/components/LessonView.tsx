@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { CURRICULUM } from "../data/curriculum";
 import { DAY_EXERCISES } from "../data/exercises";
 import {
@@ -13,7 +12,153 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { cn } from "../lib/utils";
-import { PracticeLab } from "./PracticeLab";
+
+const PracticeLab = lazy(() =>
+  import("./PracticeLab").then((m) => ({ default: m.PracticeLab }))
+);
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > last) {
+      nodes.push(text.slice(last, match.index));
+    }
+    const tok = match[0];
+    if (tok.startsWith("**")) {
+      nodes.push(<strong key={key++}>{renderInlineMarkdown(tok.slice(2, -2))}</strong>);
+    } else if (tok.startsWith("`")) {
+      nodes.push(<code key={key++}>{tok.slice(1, -1)}</code>);
+    } else if (tok.startsWith("[")) {
+      const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+      if (linkMatch) {
+        nodes.push(
+          <a key={key++} href={linkMatch[2]} target="_blank" rel="noopener noreferrer">
+            {linkMatch[1]}
+          </a>
+        );
+      } else {
+        nodes.push(tok);
+      }
+    } else if (tok.startsWith("*")) {
+      nodes.push(<em key={key++}>{tok.slice(1, -1)}</em>);
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+function SimpleMarkdown({ content }: { content: string }) {
+  const lines = content.split("\n");
+  const elements: React.ReactNode[] = [];
+  let i = 0;
+  let k = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("```")) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      i++;
+      elements.push(
+        <CopyableCodeBlock key={k++}>
+          <code>{codeLines.join("\n")}</code>
+        </CopyableCodeBlock>
+      );
+      continue;
+    }
+    if (/^---+$/.test(trimmed)) {
+      elements.push(<hr key={k++} />);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      elements.push(
+        <h2 key={k++} className="text-xl sm:text-2xl font-bold mb-4 mt-2 text-slate-900 tracking-tight border-0 pb-0">
+          {renderInlineMarkdown(trimmed.slice(2))}
+        </h2>
+      );
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      elements.push(<h2 key={k++}>{renderInlineMarkdown(trimmed.slice(3))}</h2>);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("### ")) {
+      elements.push(<h3 key={k++}>{renderInlineMarkdown(trimmed.slice(4))}</h3>);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        quoteLines.push(lines[i].trim().slice(2));
+        i++;
+      }
+      elements.push(
+        <blockquote key={k++}>
+          <p>{renderInlineMarkdown(quoteLines.join(" "))}</p>
+        </blockquote>
+      );
+      continue;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: React.ReactNode[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(<li key={items.length}>{renderInlineMarkdown(lines[i].trim().replace(/^[-*]\s+/, ""))}</li>);
+        i++;
+      }
+      elements.push(<ul key={k++}>{items}</ul>);
+      continue;
+    }
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: React.ReactNode[] = [];
+      while (i < lines.length && (/^\d+\.\s+/.test(lines[i].trim()) || /^\s+[-*]\s+/.test(lines[i]))) {
+        const cur = lines[i].trim();
+        if (/^\d+\.\s+/.test(cur)) {
+          items.push(<li key={items.length}>{renderInlineMarkdown(cur.replace(/^\d+\.\s+/, ""))}</li>);
+        } else {
+          items.push(<li key={items.length} className="ml-4 list-disc">{renderInlineMarkdown(cur.replace(/^[-*]\s+/, ""))}</li>);
+        }
+        i++;
+      }
+      elements.push(<ol key={k++}>{items}</ol>);
+      continue;
+    }
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].trim().startsWith("#") &&
+      !lines[i].trim().startsWith("```") &&
+      !lines[i].trim().startsWith("> ") &&
+      !/^---+$/.test(lines[i].trim()) &&
+      !/^[-*]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim())
+    ) {
+      paraLines.push(lines[i].trim());
+      i++;
+    }
+    elements.push(<p key={k++}>{renderInlineMarkdown(paraLines.join(" "))}</p>);
+  }
+
+  return <>{elements}</>;
+}
 
 interface LessonViewProps {
   dayId: number;
@@ -29,6 +174,18 @@ interface LessonViewProps {
 
 const STRIPE_COFFEE_URL = "https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X";
 const SOLANA_TIP_ADDRESS = "GG2eQbVh8ut1BK6j1A2tz7pSySdLpD38BgyEhGcxdXoK";
+
+const LEARNING_NETWORK = [
+  { label: "C in 30 Days", href: "https://c-in-30.nealfrazier.tech" },
+  { label: "AI Mastery", href: "https://ai-mastery.nealfrazier.tech" },
+  { label: "Python 30", href: "https://python-30.nealfrazier.tech", current: true },
+  { label: "Python Math", href: "https://python-math.nealfrazier.tech" },
+  { label: "Linux 30", href: "https://30-days-linux-fundamentals.nealfrazier.tech" },
+  { label: "PowerShell 30", href: "https://learn-powershell-in-30-days.nealfrazier.tech" },
+  { label: "JS Mastery", href: "https://js-mastery-zero-to-hero.nealfrazier.tech" },
+  { label: "CISA & GRC", href: "https://cisa-grc-study-portal.nealfrazier.tech" },
+  { label: "Stripe Mastery", href: "https://stripe-mastery-hub.nealfrazier.tech" },
+] as const;
 
 function CopyableCodeBlock({ children }: { children?: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
@@ -168,30 +325,21 @@ export function LessonView({
 
         {/* Lesson Markdown Content */}
         <div className="markdown-body mb-10 overflow-x-hidden">
-          <ReactMarkdown
-            components={{
-              h1: ({ children }) => (
-                <h2 className="text-xl sm:text-2xl font-bold mb-4 mt-2 text-slate-900 tracking-tight border-0 pb-0">
-                  {children}
-                </h2>
-              ),
-              pre: ({ children }) => <CopyableCodeBlock>{children}</CopyableCodeBlock>,
-            }}
-          >
-            {lesson.content}
-          </ReactMarkdown>
+          <SimpleMarkdown content={lesson.content} />
         </div>
 
         {/* Interactive Python Practice Lab & Quiz */}
         <div id={`practice-lab-day-${lesson.id}`}>
-          <PracticeLab
-            dayId={lesson.id}
-            quizAnswers={quizAnswers}
-            onSelectQuizAnswer={onSelectQuizAnswer}
-            onAskTutor={onAskTutor}
-            onLabPassed={onLabPassed}
-            onCodeRun={onCodeRun}
-          />
+          <Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-600 mb-10">Loading interactive Python practice lab...</div>}>
+            <PracticeLab
+              dayId={lesson.id}
+              quizAnswers={quizAnswers}
+              onSelectQuizAnswer={onSelectQuizAnswer}
+              onAskTutor={onAskTutor}
+              onLabPassed={onLabPassed}
+              onCodeRun={onCodeRun}
+            />
+          </Suspense>
         </div>
 
         {/* Completion & Navigation Action Card */}
@@ -274,15 +422,38 @@ export function LessonView({
         </nav>
 
         {/* Clean Open-Access Attribution & Optional Support Footer */}
-        <footer className="border-t border-slate-200 pt-6 pb-4 text-xs text-slate-500 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium text-slate-600">
+        <footer className="border-t border-slate-200 pt-6 pb-4 text-xs text-slate-600 flex flex-col gap-4">
+          <nav aria-label="Free 30-Day Learning Network" className="space-y-2">
+            <p className="text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-600">
+              Free 30-Day Learning Network
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {LEARNING_NETWORK.map((course) => (
+                <a
+                  key={course.href}
+                  href={course.href}
+                  aria-current={"current" in course ? "page" : undefined}
+                  className={cn(
+                    "inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors",
+                    "current" in course
+                      ? "bg-blue-50 text-blue-900 border-blue-200 font-semibold"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-950"
+                  )}
+                >
+                  {course.label}
+                </a>
+              ))}
+            </div>
+          </nav>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <p className="font-medium text-slate-700">
               Engineered by Neal Frazier Tech (
               <a
                 href="https://github.com/1nc0gn30/30-Days-Of-Python"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-slate-800 hover:text-blue-700 underline underline-offset-2"
+                className="text-slate-900 hover:text-blue-700 underline underline-offset-2"
               >
                 @1nc0gn30
               </a>
@@ -291,12 +462,12 @@ export function LessonView({
                 href="https://nullai.tech"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-slate-800 hover:text-blue-700 underline underline-offset-2"
+                className="text-slate-900 hover:text-blue-700 underline underline-offset-2"
               >
                 NullAI Platform
               </a>
             </p>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="font-mono text-[11px] text-slate-600">
               100% Free &amp; Open Access
             </span>
           </div>
@@ -306,7 +477,7 @@ export function LessonView({
               href={STRIPE_COFFEE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-semibold transition-colors"
             >
               <Coffee size={13} aria-hidden="true" />
               Buy Us a Coffee
@@ -315,12 +486,12 @@ export function LessonView({
             <button
               type="button"
               onClick={handleCopySolana}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200 font-mono text-[11px] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-800 border border-slate-300 font-mono text-[11px] transition-colors"
               title={`Copy Solana tip address: ${SOLANA_TIP_ADDRESS}`}
             >
               {solCopied ? (
                 <>
-                  <Check size={12} className="text-emerald-600" aria-hidden="true" />
+                  <Check size={12} className="text-emerald-700" aria-hidden="true" />
                   Solana Address Copied
                 </>
               ) : (

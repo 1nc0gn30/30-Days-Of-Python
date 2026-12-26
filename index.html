@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>30 Days of Python | Interactive Python Curriculum &amp; In-Browser Sandbox</title>
+    <title>30 Days of Python — Free Interactive Python 3 Course &amp; Lab</title>
     <meta
       name="description"
-      content="Free 30-day interactive Python curriculum with an in-browser code runner, 60 knowledge-check quizzes, local progress tracking, and a built-in Python tutor."
+      content="Learn Python 3 in 30 days with an in-browser code runner, 60 quizzes, spaced-repetition drills, bug hunts, and an offline tutor. 100% free, no signup."
     />
     <meta
       name="keywords"
-      content="30 Days of Python, Learn Python, Interactive Python Course, Python Sandbox, Python Exercises, Beginner Python Curriculum, Python Tutor"
+      content="30 Days of Python, Learn Python 3, Interactive Python Course, Python Sandbox, Python Exercises, Beginner Python Curriculum, Python Tutor"
     />
     <meta name="author" content="Neal Frazier Tech" />
     <meta name="theme-color" content="#0f172a" />
@@ -18,10 +18,10 @@
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://python-30.nealfrazier.tech/" />
-    <meta property="og:title" content="30 Days of Python | Interactive Python Curriculum &amp; Sandbox" />
+    <meta property="og:title" content="30 Days of Python — Free Interactive Python 3 Course &amp; Lab" />
     <meta
       property="og:description"
-      content="Learn Python in 30 structured days with hands-on in-browser code execution, daily quizzes, progress persistence, and an always-on local tutor."
+      content="Learn Python 3 in 30 days with an in-browser code runner, 60 quizzes, spaced-repetition drills, bug hunts, and an offline tutor. 100% free, no signup."
     />
     <meta property="og:image" content="https://python-30.nealfrazier.tech/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -33,10 +33,10 @@
     <meta name="twitter:site" content="@1nc0gn30" />
     <meta name="twitter:creator" content="@1nc0gn30" />
     <meta name="twitter:url" content="https://python-30.nealfrazier.tech/" />
-    <meta name="twitter:title" content="30 Days of Python | Interactive Python Curriculum &amp; Sandbox" />
+    <meta name="twitter:title" content="30 Days of Python — Free Interactive Python 3 Course &amp; Lab" />
     <meta
       name="twitter:description"
-      content="Free 30-day interactive Python course with an in-browser code runner, daily quizzes, local progress tracking, and a zero-key Python tutor."
+      content="Learn Python 3 in 30 days with an in-browser code runner, 60 quizzes, spaced-repetition drills, bug hunts, and an offline tutor. 100% free, no signup."
     />
     <meta name="twitter:image" content="https://python-30.nealfrazier.tech/og-image.png" />
 
@@ -48,9 +48,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=optional"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=optional"
+        rel="stylesheet"
+      />
+    </noscript>
 
     <script type="application/ld+json">
       {
@@ -61,7 +69,7 @@
             "@id": "https://python-30.nealfrazier.tech/#app",
             "name": "30 Days of Python",
             "url": "https://python-30.nealfrazier.tech/",
-            "description": "Free interactive 30-day Python learning workstation featuring an in-browser Python practice sandbox, 60 comprehension quiz questions, localStorage progress tracking, and a built-in deterministic Python tutor with optional Gemini BYOK support.",
+            "description": "Free interactive 30-day Python 3 course featuring an in-browser Python practice sandbox, 60 comprehension quiz questions, 5-minute spaced-repetition drills, a 15-bug hunt lab, localStorage progress tracking, and an offline Python tutor.",
             "applicationCategory": "EducationalApplication",
             "operatingSystem": "Web Browser (Windows, macOS, Linux, iOS, Android)",
             "isAccessibleForFree": true,
@@ -84,7 +92,8 @@
           {
             "@type": "Course",
             "@id": "https://python-30.nealfrazier.tech/#course",
-            "name": "30 Days of Python",
+            "name": "30 Days of Python — Free Interactive Python 3 Course & Lab",
+            "url": "https://python-30.nealfrazier.tech/",
             "description": "A 30-day self-paced Python 3 curriculum progressing from print statements and variables through control flow, data structures, functions, OOP, decorators, generators, regex, JSON, and a CLI capstone project.",
             "provider": {
               "@type": "Organization",
@@ -95,6 +104,12 @@
             "isAccessibleForFree": true,
             "inLanguage": "en",
             "numberOfCredits": 0,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "category": "Free"
+            },
             "hasCourseInstance": {
               "@type": "CourseInstance",
               "courseMode": "online",
@@ -110,23 +125,23 @@
                 "name": "Is 30 Days of Python completely free and open access?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. All 30 lessons, the in-browser Python practice sandbox, 60 knowledge-check quiz questions, progress tracking, and the local Python tutor are 100% free with no paywalls, accounts, or required API keys."
+                  "text": "Yes. All 30 lessons, the in-browser Python practice sandbox, 60 knowledge-check quiz questions, spaced-repetition drills, bug hunts, progress tracking, and the offline Python tutor are 100% free with no paywalls, accounts, or required API keys."
                 }
               },
               {
                 "@type": "Question",
-                "name": "How is my learning progress and optional API key stored?",
+                "name": "How is my learning progress stored?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "All lesson progress, quiz scores, saved exercise drafts, and any optional Gemini API key are stored exclusively in your browser's localStorage. No tracking backend or account signup is required."
+                  "text": "All lesson progress, quiz scores, drill reviews, bug-hunt solutions, and saved exercise drafts are stored exclusively in your browser's localStorage and can be exported as JSON anytime. No tracking backend or account signup is required."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Do I need a Gemini API key to use the Python Tutor?",
+                "name": "Do I need to install Python or supply an API key to start?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. The built-in Local Python Tutor works immediately out of the box with zero API key, answering syntax, error, and daily exercise questions directly in the browser. You can optionally add a personal Gemini API key in settings for open-ended LLM answers."
+                  "text": "No. The in-browser Python practice lab and offline Python Tutor work immediately with zero installation or API keys. A local setup guide is also included when you are ready to run Python 3 on your own computer."
                 }
               }
             ]
@@ -134,11 +149,12 @@
         ]
       }
     </script>
-      <link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" />
+    <link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" /></noscript>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-      <script defer src="/a11y/universal-a11y-i18n.js"></script>
+    <script defer src="/a11y/universal-a11y-i18n.js"></script>
   </body>
 </html>

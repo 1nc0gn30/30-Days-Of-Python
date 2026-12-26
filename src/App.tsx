@@ -1,32 +1,82 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Sidebar, type WorkspaceView } from "./components/Sidebar";
 import { LessonView } from "./components/LessonView";
-import { AITutor } from "./components/AITutor";
-import { CommuteDrill } from "./components/CommuteDrill";
-import { PocketCheatSheet } from "./components/PocketCheatSheet";
-import { BugHuntLab } from "./components/BugHuntLab";
 import { CURRICULUM } from "./data/curriculum";
 import { DAY_EXERCISES } from "./data/exercises";
-import {
-  PYTHON_BUGHUNT_STORAGE_KEY,
-  DEFAULT_BUGHUNT_STATE,
-  XP_PER_BUG,
-  loadBugHuntState,
-  saveBugHuntState,
-  type BugHuntProgressState,
-} from "./data/bugHuntData";
-import {
-  PYTHON_DRILL_CARDS,
-  PYTHON_DRILL_STORAGE_KEY,
-  DEFAULT_DRILL_STATE,
-  loadDrillState,
-  saveDrillState,
-  applySm2Review,
-  getDueCards,
-  type DrillProgressState,
-  type ReviewRating,
-} from "./data/dailyToolkit";
-import { Onboarding } from "./components/Onboarding";
+import type { BugHuntProgressState } from "./data/bugHuntData";
+import type { DrillProgressState, ReviewRating } from "./data/dailyToolkit";
+
+const PYTHON_BUGHUNT_STORAGE_KEY = "python30days_bughunt_v1";
+const XP_PER_BUG = 20;
+const DEFAULT_BUGHUNT_STATE: BugHuntProgressState = { solvedIds: [], attemptsById: {} };
+const PYTHON_DRILL_STORAGE_KEY = "python30days_commute_drill_v1";
+const TOTAL_DRILL_CARDS = 24;
+const DEFAULT_DRILL_STATE: DrillProgressState = {
+  cards: {},
+  totalReviewed: 0,
+  totalCorrect: 0,
+  drillXp: 0,
+  sessionStreak: 0,
+  bestSessionStreak: 0,
+};
+
+function loadBugHuntState(): BugHuntProgressState {
+  if (typeof window === "undefined") return DEFAULT_BUGHUNT_STATE;
+  try {
+    const raw = localStorage.getItem(PYTHON_BUGHUNT_STORAGE_KEY);
+    if (!raw) return DEFAULT_BUGHUNT_STATE;
+    const parsed = JSON.parse(raw);
+    return {
+      solvedIds: Array.isArray(parsed?.solvedIds) ? parsed.solvedIds : [],
+      attemptsById: parsed?.attemptsById && typeof parsed.attemptsById === "object" ? parsed.attemptsById : {},
+    };
+  } catch {
+    return DEFAULT_BUGHUNT_STATE;
+  }
+}
+
+function saveBugHuntState(state: BugHuntProgressState): void {
+  try {
+    localStorage.setItem(PYTHON_BUGHUNT_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
+
+function loadDrillState(): DrillProgressState {
+  if (typeof window === "undefined") return DEFAULT_DRILL_STATE;
+  try {
+    const raw = localStorage.getItem(PYTHON_DRILL_STORAGE_KEY);
+    if (!raw) return DEFAULT_DRILL_STATE;
+    const parsed = JSON.parse(raw) as Partial<DrillProgressState>;
+    return {
+      cards: parsed.cards && typeof parsed.cards === "object" ? parsed.cards : {},
+      totalReviewed: Number(parsed.totalReviewed) || 0,
+      totalCorrect: Number(parsed.totalCorrect) || 0,
+      drillXp: Number(parsed.drillXp) || 0,
+      sessionStreak: Number(parsed.sessionStreak) || 0,
+      bestSessionStreak: Number(parsed.bestSessionStreak) || 0,
+    };
+  } catch {
+    return DEFAULT_DRILL_STATE;
+  }
+}
+
+const AITutor = lazy(() =>
+  import("./components/AITutor").then((m) => ({ default: m.AITutor }))
+);
+const CommuteDrill = lazy(() =>
+  import("./components/CommuteDrill").then((m) => ({ default: m.CommuteDrill }))
+);
+const PocketCheatSheet = lazy(() =>
+  import("./components/PocketCheatSheet").then((m) => ({ default: m.PocketCheatSheet }))
+);
+const BugHuntLab = lazy(() =>
+  import("./components/BugHuntLab").then((m) => ({ default: m.BugHuntLab }))
+);
+const Onboarding = lazy(() =>
+  import("./components/Onboarding").then((m) => ({ default: m.Onboarding }))
+);
 import {
   Menu,
   MessageSquare,
@@ -142,6 +192,17 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tutorDrawerOpen, setTutorDrawerOpen] = useState(false);
   const [desktopTutorVisible, setDesktopTutorVisible] = useState(true);
+  const [isDesktopXl, setIsDesktopXl] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 1280px)").matches : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopXl(e.matches);
+    setIsDesktopXl(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(() => {
     if (typeof window === "undefined") return "lesson";
     const v = new URLSearchParams(window.location.search).get("view");
@@ -244,10 +305,12 @@ export default function App() {
 
   const handleDrillReview = (cardId: string, rating: ReviewRating) => {
     touchStreak();
-    setDrillState((prev) => {
-      const { next } = applySm2Review(prev, cardId, rating);
-      saveDrillState(next);
-      return next;
+    void import("./data/dailyToolkit").then(({ applySm2Review, saveDrillState }) => {
+      setDrillState((prev) => {
+        const { next } = applySm2Review(prev, cardId, rating);
+        saveDrillState(next);
+        return next;
+      });
     });
   };
 
@@ -352,10 +415,11 @@ export default function App() {
     return total;
   }, [quizAnswers]);
 
-  const dueDrillCount = useMemo(
-    () => getDueCards(PYTHON_DRILL_CARDS, drillState).length,
-    [drillState]
-  );
+  const dueDrillCount = useMemo(() => {
+    const now = Date.now();
+    const snoozed = Object.values(drillState.cards).filter((c) => c.nextReviewAt > now).length;
+    return Math.max(0, TOTAL_DRILL_CARDS - snoozed);
+  }, [drillState]);
 
   const totalXp = useMemo(
     () =>
@@ -379,7 +443,9 @@ export default function App() {
   return (
     <div className="flex h-screen w-full bg-slate-50 overflow-hidden font-sans flex-col md:flex-row">
       {setupGuideOpen && (
-        <Onboarding onClose={() => setSetupGuideOpen(false)} />
+        <Suspense fallback={null}>
+          <Onboarding onClose={() => setSetupGuideOpen(false)} />
+        </Suspense>
       )}
 
       {/* Mobile Top Header (< 768px) */}
@@ -421,55 +487,53 @@ export default function App() {
       </header>
 
       {/* Mobile Sidebar Slide-over (< 768px) */}
-      <div
-        className={cn(
-          "fixed inset-0 z-[60] bg-slate-950/65 transition-opacity md:hidden",
-          mobileMenuOpen ? "opacity-100" : "opacity-0 pointer-events-none"
-        )}
-        onClick={() => setMobileMenuOpen(false)}
-        aria-hidden={!mobileMenuOpen}
-      >
+      {mobileMenuOpen && (
         <div
-          className={cn(
-            "absolute left-0 top-0 bottom-0 w-[85vw] max-w-xs transform transition-transform duration-200 ease-out",
-            mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-          )}
-          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[60] bg-slate-950/65 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Curriculum navigation"
         >
-          <Sidebar
-            currentDay={currentDay}
-            setCurrentDay={(day) => {
-              handleSelectDay(day);
-              setMobileMenuOpen(false);
-            }}
-            workspaceView={workspaceView}
-            setWorkspaceView={(v) => {
-              setWorkspaceView(v);
-              setMobileMenuOpen(false);
-            }}
-            dueDrillCount={dueDrillCount}
-            solvedBugsCount={bugHuntState.solvedIds.length}
-            completedDays={completedDays}
-            quizCorrectTotal={quizCorrectTotal}
-            totalXp={totalXp}
-            streakDays={streak.current}
-            onOpenSetupGuide={() => {
-              setMobileMenuOpen(false);
-              setSetupGuideOpen(true);
-            }}
-            onExportProgress={handleExportProgress}
-            onResetProgress={handleResetProgress}
-          />
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-label="Close curriculum navigation"
-            className="absolute top-3.5 right-3.5 min-w-[40px] min-h-[40px] flex items-center justify-center bg-slate-800 text-white rounded-xl border border-slate-700"
+          <div
+            className="absolute left-0 top-0 bottom-0 w-[85vw] max-w-xs shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X size={18} aria-hidden="true" />
-          </button>
+            <Sidebar
+              currentDay={currentDay}
+              setCurrentDay={(day) => {
+                handleSelectDay(day);
+                setMobileMenuOpen(false);
+              }}
+              workspaceView={workspaceView}
+              setWorkspaceView={(v) => {
+                setWorkspaceView(v);
+                setMobileMenuOpen(false);
+              }}
+              dueDrillCount={dueDrillCount}
+              solvedBugsCount={bugHuntState.solvedIds.length}
+              completedDays={completedDays}
+              quizCorrectTotal={quizCorrectTotal}
+              totalXp={totalXp}
+              streakDays={streak.current}
+              onOpenSetupGuide={() => {
+                setMobileMenuOpen(false);
+                setSetupGuideOpen(true);
+              }}
+              onExportProgress={handleExportProgress}
+              onResetProgress={handleResetProgress}
+            />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close curriculum navigation"
+              className="absolute top-3.5 right-3.5 min-w-[40px] min-h-[40px] flex items-center justify-center bg-slate-800 text-white rounded-xl border border-slate-700"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Tablet & Desktop Persistent Sidebar (>= 768px) */}
       <div className="hidden md:block shrink-0 h-full">
@@ -629,16 +693,24 @@ export default function App() {
           />
         )}
         {workspaceView === "drill" && (
-          <CommuteDrill state={drillState} onReview={handleDrillReview} />
+          <Suspense fallback={<div className="flex-1 p-8 text-sm text-slate-600">Loading 5-Minute Drill...</div>}>
+            <CommuteDrill state={drillState} onReview={handleDrillReview} />
+          </Suspense>
         )}
         {workspaceView === "bughunt" && (
-          <BugHuntLab
-            state={bugHuntState}
-            onSolveBug={handleSolveBug}
-            onAttemptBug={handleAttemptBug}
-          />
+          <Suspense fallback={<div className="flex-1 p-8 text-sm text-slate-600">Loading Bug Hunt Lab...</div>}>
+            <BugHuntLab
+              state={bugHuntState}
+              onSolveBug={handleSolveBug}
+              onAttemptBug={handleAttemptBug}
+            />
+          </Suspense>
         )}
-        {workspaceView === "cheatsheet" && <PocketCheatSheet />}
+        {workspaceView === "cheatsheet" && (
+          <Suspense fallback={<div className="flex-1 p-8 text-sm text-slate-600">Loading Cheat Sheet...</div>}>
+            <PocketCheatSheet />
+          </Suspense>
+        )}
 
         {/* Mobile Bottom Navigation (< 768px) */}
         <div className="md:hidden grid grid-cols-6 gap-0.5 px-1.5 py-1.5 bg-white border-t border-slate-200 shrink-0">
@@ -724,36 +796,38 @@ export default function App() {
       </main>
 
       {/* Mobile & Tablet Tutor Slide-over Drawer (< 1280px) */}
-      <div
-        className={cn(
-          "fixed inset-0 z-[60] bg-slate-950/60 transition-opacity xl:hidden",
-          tutorDrawerOpen ? "opacity-100" : "opacity-0 pointer-events-none"
-        )}
-        onClick={() => setTutorDrawerOpen(false)}
-        aria-hidden={!tutorDrawerOpen}
-      >
+      {tutorDrawerOpen && (
         <div
-          className={cn(
-            "absolute right-0 top-0 bottom-0 w-[92vw] sm:w-[390px] transform transition-transform duration-200 ease-out shadow-2xl",
-            tutorDrawerOpen ? "translate-x-0" : "translate-x-full"
-          )}
-          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[60] bg-slate-950/60 xl:hidden"
+          onClick={() => setTutorDrawerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Python Tutor"
         >
-          <AITutor
-            lesson={activeLesson}
-            externalPrompt={externalTutorPrompt}
-            onClose={() => setTutorDrawerOpen(false)}
-          />
+          <div
+            className="absolute right-0 top-0 bottom-0 w-[92vw] sm:w-[390px] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Suspense fallback={<div className="h-full bg-slate-900 p-6 text-slate-300 text-sm">Loading Python Tutor...</div>}>
+              <AITutor
+                lesson={activeLesson}
+                externalPrompt={externalTutorPrompt}
+                onClose={() => setTutorDrawerOpen(false)}
+              />
+            </Suspense>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Desktop Docked Python Tutor (>= 1280px) */}
-      {desktopTutorVisible && (
+      {isDesktopXl && desktopTutorVisible && (
         <aside className="hidden xl:block w-[360px] relative z-10 shrink-0 h-full">
-          <AITutor
-            lesson={activeLesson}
-            externalPrompt={externalTutorPrompt}
-          />
+          <Suspense fallback={<div className="h-full bg-slate-900 p-6 text-slate-300 text-sm">Loading Python Tutor...</div>}>
+            <AITutor
+              lesson={activeLesson}
+              externalPrompt={externalTutorPrompt}
+            />
+          </Suspense>
         </aside>
       )}
     </div>
