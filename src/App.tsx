@@ -1,9 +1,31 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type WorkspaceView } from "./components/Sidebar";
 import { LessonView } from "./components/LessonView";
 import { AITutor } from "./components/AITutor";
+import { CommuteDrill } from "./components/CommuteDrill";
+import { PocketCheatSheet } from "./components/PocketCheatSheet";
+import { BugHuntLab } from "./components/BugHuntLab";
 import { CURRICULUM } from "./data/curriculum";
 import { DAY_EXERCISES } from "./data/exercises";
+import {
+  PYTHON_BUGHUNT_STORAGE_KEY,
+  DEFAULT_BUGHUNT_STATE,
+  XP_PER_BUG,
+  loadBugHuntState,
+  saveBugHuntState,
+  type BugHuntProgressState,
+} from "./data/bugHuntData";
+import {
+  PYTHON_DRILL_CARDS,
+  PYTHON_DRILL_STORAGE_KEY,
+  DEFAULT_DRILL_STATE,
+  loadDrillState,
+  saveDrillState,
+  applySm2Review,
+  getDueCards,
+  type DrillProgressState,
+  type ReviewRating,
+} from "./data/dailyToolkit";
 import { Onboarding } from "./components/Onboarding";
 import {
   Menu,
@@ -15,6 +37,9 @@ import {
   Sparkles,
   PanelRightClose,
   PanelRightOpen,
+  Zap,
+  BookMarked,
+  Bug,
 } from "lucide-react";
 import { cn } from "./lib/utils";
 import { PYTHON_WISDOM } from "./data/wisdom";
@@ -22,6 +47,35 @@ import { PYTHON_WISDOM } from "./data/wisdom";
 const PROGRESS_KEY = "python30days_progress";
 const LAST_DAY_KEY = "python30days_last_day";
 const QUIZ_KEY = "python30days_quiz_v1";
+const LABS_KEY = "python30days_labs_v1";
+const STREAK_KEY = "python30days_streak_v1";
+
+interface StreakData {
+  current: number;
+  best: number;
+  lastActiveDate: string;
+}
+
+function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function bumpStreak(prev: StreakData): StreakData {
+  const today = getTodayIso();
+  if (prev.lastActiveDate === today) return prev;
+  if (!prev.lastActiveDate) {
+    return { current: 1, best: Math.max(1, prev.best), lastActiveDate: today };
+  }
+  const prevMs = new Date(`${prev.lastActiveDate}T00:00:00Z`).getTime();
+  const todayMs = new Date(`${today}T00:00:00Z`).getTime();
+  const diffDays = Math.round((todayMs - prevMs) / 86400000);
+  const nextCurrent = diffDays === 1 ? prev.current + 1 : 1;
+  return {
+    current: nextCurrent,
+    best: Math.max(prev.best, nextCurrent),
+    lastActiveDate: today,
+  };
+}
 
 function getInitialDay(): number {
   if (typeof window === "undefined") return 1;
@@ -58,11 +112,48 @@ export default function App() {
       return {};
     }
   });
+  const [passedLabs, setPassedLabs] = useState<number[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = localStorage.getItem(LABS_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [streak, setStreak] = useState<StreakData>(() => {
+    if (typeof window === "undefined") {
+      return { current: 1, best: 1, lastActiveDate: getTodayIso() };
+    }
+    try {
+      const saved = localStorage.getItem(STREAK_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed?.current === "number") return parsed;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return { current: 1, best: 1, lastActiveDate: getTodayIso() };
+  });
 
   const [setupGuideOpen, setSetupGuideOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tutorDrawerOpen, setTutorDrawerOpen] = useState(false);
   const [desktopTutorVisible, setDesktopTutorVisible] = useState(true);
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>(() => {
+    if (typeof window === "undefined") return "lesson";
+    const v = new URLSearchParams(window.location.search).get("view");
+    if (v === "drill" || v === "cheatsheet" || v === "bughunt") return v;
+    return "lesson";
+  });
+  const [drillState, setDrillState] = useState<DrillProgressState>(() =>
+    loadDrillState()
+  );
+  const [bugHuntState, setBugHuntState] = useState<BugHuntProgressState>(() =>
+    loadBugHuntState()
+  );
   const [externalTutorPrompt, setExternalTutorPrompt] = useState<{
     text: string;
     nonce: number;
@@ -96,6 +187,22 @@ export default function App() {
     }
   }, [quizAnswers]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LABS_KEY, JSON.stringify(passedLabs));
+    } catch {
+      // Ignore storage error
+    }
+  }, [passedLabs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STREAK_KEY, JSON.stringify(streak));
+    } catch {
+      // Ignore storage error
+    }
+  }, [streak]);
+
   // Keyboard navigation Alt+ArrowLeft / Alt+ArrowRight
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -112,7 +219,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const touchStreak = () => setStreak((prev) => bumpStreak(prev));
+
   const handleToggleComplete = (dayId: number) => {
+    touchStreak();
     setCompletedDays((prev) =>
       prev.includes(dayId)
         ? prev.filter((id) => id !== dayId)
@@ -121,15 +231,102 @@ export default function App() {
   };
 
   const handleSelectQuizAnswer = (questionId: string, optionIndex: number) => {
+    touchStreak();
     setQuizAnswers((prev) => ({ ...prev, [questionId]: optionIndex }));
+  };
+
+  const handleLabPassed = (dayId: number) => {
+    touchStreak();
+    setPassedLabs((prev) =>
+      prev.includes(dayId) ? prev : [...prev, dayId].sort((a, b) => a - b)
+    );
+  };
+
+  const handleDrillReview = (cardId: string, rating: ReviewRating) => {
+    touchStreak();
+    setDrillState((prev) => {
+      const { next } = applySm2Review(prev, cardId, rating);
+      saveDrillState(next);
+      return next;
+    });
+  };
+
+  const handleSolveBug = (bugId: string) => {
+    touchStreak();
+    setBugHuntState((prev) => {
+      if (prev.solvedIds.includes(bugId)) return prev;
+      const next: BugHuntProgressState = {
+        ...prev,
+        solvedIds: [...prev.solvedIds, bugId],
+      };
+      saveBugHuntState(next);
+      return next;
+    });
+  };
+
+  const handleAttemptBug = (bugId: string) => {
+    touchStreak();
+    setBugHuntState((prev) => {
+      const next: BugHuntProgressState = {
+        ...prev,
+        attemptsById: {
+          ...prev.attemptsById,
+          [bugId]: (prev.attemptsById[bugId] ?? 0) + 1,
+        },
+      };
+      saveBugHuntState(next);
+      return next;
+    });
+  };
+
+  const handleSelectDay = (day: number) => {
+    setCurrentDay(day);
+    setWorkspaceView("lesson");
+  };
+
+  const handleExportProgress = () => {
+    const payload = {
+      app: "30-Days-Of-Python",
+      exportedAt: new Date().toISOString(),
+      currentDay,
+      completedDays,
+      passedLabs,
+      quizAnswers,
+      drillState,
+      bugHuntState,
+      streak,
+      totalXp,
+    };
+    const json = JSON.stringify(payload, null, 2);
+    try {
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `30-days-of-python-progress-${getTodayIso()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      void navigator.clipboard?.writeText(json).catch(() => {});
+    }
   };
 
   const handleResetProgress = () => {
     setCompletedDays([]);
     setQuizAnswers({});
+    setPassedLabs([]);
+    setDrillState(DEFAULT_DRILL_STATE);
+    setBugHuntState(DEFAULT_BUGHUNT_STATE);
+    setStreak({ current: 1, best: 1, lastActiveDate: getTodayIso() });
     try {
       localStorage.removeItem(PROGRESS_KEY);
       localStorage.removeItem(QUIZ_KEY);
+      localStorage.removeItem(LABS_KEY);
+      localStorage.removeItem(STREAK_KEY);
+      localStorage.removeItem(PYTHON_DRILL_STORAGE_KEY);
+      localStorage.removeItem(PYTHON_BUGHUNT_STORAGE_KEY);
       localStorage.removeItem("python30days_code_v1");
     } catch {
       // Ignore storage error
@@ -154,6 +351,27 @@ export default function App() {
     }
     return total;
   }, [quizAnswers]);
+
+  const dueDrillCount = useMemo(
+    () => getDueCards(PYTHON_DRILL_CARDS, drillState).length,
+    [drillState]
+  );
+
+  const totalXp = useMemo(
+    () =>
+      completedDays.length * 100 +
+      passedLabs.length * 25 +
+      quizCorrectTotal * 15 +
+      drillState.drillXp +
+      bugHuntState.solvedIds.length * XP_PER_BUG,
+    [
+      completedDays.length,
+      passedLabs.length,
+      quizCorrectTotal,
+      drillState.drillXp,
+      bugHuntState.solvedIds.length,
+    ]
+  );
 
   const activeLesson =
     CURRICULUM.find((l) => l.id === currentDay) || CURRICULUM[0];
@@ -183,10 +401,12 @@ export default function App() {
             height={24}
             className="w-6 h-6 rounded-md shrink-0"
           />
-          <span className="text-yellow-400 font-mono text-sm font-bold tracking-tight">
-            Day {currentDay}
+          <span className="text-yellow-400 font-mono text-sm font-bold tracking-tight whitespace-nowrap">
+            Day {currentDay}/30
           </span>
-          <span className="text-slate-400 font-mono text-xs">/ 30</span>
+          <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 whitespace-nowrap">
+            {totalXp} XP · {streak.current}d
+          </span>
         </div>
 
         <button
@@ -219,15 +439,25 @@ export default function App() {
           <Sidebar
             currentDay={currentDay}
             setCurrentDay={(day) => {
-              setCurrentDay(day);
+              handleSelectDay(day);
               setMobileMenuOpen(false);
             }}
+            workspaceView={workspaceView}
+            setWorkspaceView={(v) => {
+              setWorkspaceView(v);
+              setMobileMenuOpen(false);
+            }}
+            dueDrillCount={dueDrillCount}
+            solvedBugsCount={bugHuntState.solvedIds.length}
             completedDays={completedDays}
             quizCorrectTotal={quizCorrectTotal}
+            totalXp={totalXp}
+            streakDays={streak.current}
             onOpenSetupGuide={() => {
               setMobileMenuOpen(false);
               setSetupGuideOpen(true);
             }}
+            onExportProgress={handleExportProgress}
             onResetProgress={handleResetProgress}
           />
           <button
@@ -245,10 +475,17 @@ export default function App() {
       <div className="hidden md:block shrink-0 h-full">
         <Sidebar
           currentDay={currentDay}
-          setCurrentDay={setCurrentDay}
+          setCurrentDay={handleSelectDay}
+          workspaceView={workspaceView}
+          setWorkspaceView={setWorkspaceView}
+          dueDrillCount={dueDrillCount}
+          solvedBugsCount={bugHuntState.solvedIds.length}
           completedDays={completedDays}
           quizCorrectTotal={quizCorrectTotal}
+          totalXp={totalXp}
+          streakDays={streak.current}
           onOpenSetupGuide={() => setSetupGuideOpen(true)}
+          onExportProgress={handleExportProgress}
           onResetProgress={handleResetProgress}
         />
       </div>
@@ -256,7 +493,7 @@ export default function App() {
       {/* Main Content Column */}
       <main className="flex-1 min-w-0 h-full overflow-hidden relative flex flex-col">
         {/* Top Wisdom & Utility Bar (Tablet & Desktop) */}
-        <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 h-12 hidden md:flex items-center justify-between gap-4 shrink-0">
+        <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 h-12 hidden md:flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles
               size={14}
@@ -272,6 +509,80 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Workspace mode"
+              className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/80 border border-slate-200"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === "lesson"}
+                onClick={() => setWorkspaceView("lesson")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-colors",
+                  workspaceView === "lesson"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                Lesson
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === "drill"}
+                onClick={() => setWorkspaceView("drill")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-colors inline-flex items-center gap-1",
+                  workspaceView === "drill"
+                    ? "bg-slate-900 text-yellow-300 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <Zap size={12} aria-hidden="true" />
+                <span>5m Drill</span>
+                {dueDrillCount > 0 && (
+                  <span className="px-1 rounded bg-amber-400/20 text-[10px] font-mono">
+                    {dueDrillCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === "bughunt"}
+                onClick={() => setWorkspaceView("bughunt")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-colors inline-flex items-center gap-1",
+                  workspaceView === "bughunt"
+                    ? "bg-slate-900 text-rose-300 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <Bug size={12} aria-hidden="true" />
+                <span>Bug Hunt</span>
+                <span className="px-1 rounded bg-rose-500/20 text-[10px] font-mono">
+                  {bugHuntState.solvedIds.length}/15
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === "cheatsheet"}
+                onClick={() => setWorkspaceView("cheatsheet")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-colors inline-flex items-center gap-1",
+                  workspaceView === "cheatsheet"
+                    ? "bg-slate-900 text-sky-300 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <BookMarked size={12} aria-hidden="true" />
+                <span>Cheat Sheet</span>
+              </button>
+            </div>
+
             {/* Tablet Tutor Drawer Trigger (768px - 1279px) */}
             <button
               type="button"
@@ -279,7 +590,7 @@ export default function App() {
               className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors"
             >
               <MessageSquare size={14} className="text-yellow-400" aria-hidden="true" />
-              Python Tutor
+              Tutor
             </button>
 
             {/* Desktop Tutor Toggle (>= 1280px) */}
@@ -304,45 +615,110 @@ export default function App() {
           </div>
         </div>
 
-        <LessonView
-          dayId={currentDay}
-          isCompleted={completedDays.includes(currentDay)}
-          onToggleComplete={handleToggleComplete}
-          onSelectDay={setCurrentDay}
-          quizAnswers={quizAnswers}
-          onSelectQuizAnswer={handleSelectQuizAnswer}
-          onAskTutor={handleAskTutor}
-        />
+        {workspaceView === "lesson" && (
+          <LessonView
+            dayId={currentDay}
+            isCompleted={completedDays.includes(currentDay)}
+            onToggleComplete={handleToggleComplete}
+            onSelectDay={handleSelectDay}
+            quizAnswers={quizAnswers}
+            onSelectQuizAnswer={handleSelectQuizAnswer}
+            onAskTutor={handleAskTutor}
+            onLabPassed={handleLabPassed}
+            onCodeRun={touchStreak}
+          />
+        )}
+        {workspaceView === "drill" && (
+          <CommuteDrill state={drillState} onReview={handleDrillReview} />
+        )}
+        {workspaceView === "bughunt" && (
+          <BugHuntLab
+            state={bugHuntState}
+            onSolveBug={handleSolveBug}
+            onAttemptBug={handleAttemptBug}
+          />
+        )}
+        {workspaceView === "cheatsheet" && <PocketCheatSheet />}
 
         {/* Mobile Bottom Navigation (< 768px) */}
-        <div className="md:hidden flex items-center justify-between px-3 py-2 bg-white border-t border-slate-200 shrink-0">
+        <div className="md:hidden grid grid-cols-6 gap-0.5 px-1.5 py-1.5 bg-white border-t border-slate-200 shrink-0">
           <button
             type="button"
-            onClick={() => setCurrentDay(Math.max(1, currentDay - 1))}
-            disabled={currentDay === 1}
-            className="flex items-center gap-1 text-slate-700 disabled:opacity-35 min-h-[44px] px-3 rounded-xl hover:bg-slate-100 font-semibold text-sm"
+            onClick={() => handleSelectDay(Math.max(1, currentDay - 1))}
+            disabled={workspaceView === "lesson" && currentDay === 1}
+            className="flex flex-col items-center justify-center text-slate-700 disabled:opacity-35 min-h-[44px] rounded-xl hover:bg-slate-100 font-semibold text-[10px]"
           >
-            <ChevronLeft size={18} aria-hidden="true" />
-            Prev
+            <ChevronLeft size={15} aria-hidden="true" />
+            <span>Prev</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="flex items-center gap-1.5 text-blue-700 min-h-[44px] px-3.5 rounded-xl bg-blue-50 font-semibold text-xs uppercase tracking-wider font-mono"
+            onClick={() => {
+              if (workspaceView !== "lesson") setWorkspaceView("lesson");
+              else setMobileMenuOpen(true);
+            }}
+            className={cn(
+              "flex flex-col items-center justify-center min-h-[44px] rounded-xl font-semibold text-[10px]",
+              workspaceView === "lesson"
+                ? "text-blue-700 bg-blue-50"
+                : "text-slate-600 hover:bg-slate-100"
+            )}
           >
-            <BookOpen size={16} aria-hidden="true" />
-            30 Days
+            <BookOpen size={15} aria-hidden="true" />
+            <span>Days</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setCurrentDay(Math.min(30, currentDay + 1))}
-            disabled={currentDay === 30}
-            className="flex items-center gap-1 text-slate-700 disabled:opacity-35 min-h-[44px] px-3 rounded-xl hover:bg-slate-100 font-semibold text-sm"
+            onClick={() => setWorkspaceView("drill")}
+            className={cn(
+              "flex flex-col items-center justify-center min-h-[44px] rounded-xl font-semibold text-[10px] relative",
+              workspaceView === "drill"
+                ? "text-slate-950 bg-yellow-300"
+                : "text-slate-700 hover:bg-slate-100"
+            )}
           >
-            Next
-            <ChevronRight size={18} aria-hidden="true" />
+            <Zap size={15} aria-hidden="true" />
+            <span>Drill</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWorkspaceView("bughunt")}
+            className={cn(
+              "flex flex-col items-center justify-center min-h-[44px] rounded-xl font-semibold text-[10px]",
+              workspaceView === "bughunt"
+                ? "text-white bg-rose-600"
+                : "text-slate-700 hover:bg-slate-100"
+            )}
+          >
+            <Bug size={15} aria-hidden="true" />
+            <span>Bugs</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWorkspaceView("cheatsheet")}
+            className={cn(
+              "flex flex-col items-center justify-center min-h-[44px] rounded-xl font-semibold text-[10px]",
+              workspaceView === "cheatsheet"
+                ? "text-white bg-slate-900"
+                : "text-slate-700 hover:bg-slate-100"
+            )}
+          >
+            <BookMarked size={15} aria-hidden="true" />
+            <span>Sheet</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectDay(Math.min(30, currentDay + 1))}
+            disabled={workspaceView === "lesson" && currentDay === 30}
+            className="flex flex-col items-center justify-center text-slate-700 disabled:opacity-35 min-h-[44px] rounded-xl hover:bg-slate-100 font-semibold text-[10px]"
+          >
+            <ChevronRight size={15} aria-hidden="true" />
+            <span>Next</span>
           </button>
         </div>
       </main>

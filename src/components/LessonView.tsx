@@ -23,6 +23,8 @@ interface LessonViewProps {
   quizAnswers: Record<string, number>;
   onSelectQuizAnswer: (questionId: string, optionIndex: number) => void;
   onAskTutor?: (prompt: string) => void;
+  onLabPassed?: (dayId: number) => void;
+  onCodeRun?: () => void;
 }
 
 const STRIPE_COFFEE_URL = "https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X";
@@ -77,6 +79,8 @@ export function LessonView({
   quizAnswers,
   onSelectQuizAnswer,
   onAskTutor,
+  onLabPassed,
+  onCodeRun,
 }: LessonViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [solCopied, setSolCopied] = useState(false);
@@ -185,6 +189,8 @@ export function LessonView({
             quizAnswers={quizAnswers}
             onSelectQuizAnswer={onSelectQuizAnswer}
             onAskTutor={onAskTutor}
+            onLabPassed={onLabPassed}
+            onCodeRun={onCodeRun}
           />
         </div>
 

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { GoogleGenAI } from "@google/genai";
 import {
   Bot,
   Send,
@@ -7,18 +6,24 @@ import {
   Settings,
   Sparkles,
   X,
-  Key,
-  Trash2,
+  Wifi,
+  WifiOff,
+  RotateCcw,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { cn } from "../lib/utils";
 import type { Lesson } from "../data/curriculum";
-import { generateLocalTutorReply, getQuickPrompts } from "../lib/pythonTutor";
+import {
+  DEFAULT_ZOTH_BOT_URL,
+  generateLocalTutorReply,
+  getQuickPrompts,
+  queryZothBotOS,
+} from "../lib/pythonTutor";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
-  source?: "local" | "gemini";
+  source?: "local" | "zoth-bot";
 }
 
 interface AITutorProps {
@@ -27,22 +32,38 @@ interface AITutorProps {
   onClose?: () => void;
 }
 
-const API_KEY_STORAGE = "python30days_custom_api_key";
+const BOT_ENABLED_KEY = "python30days_zothbot_enabled";
+const BOT_URL_KEY = "python30days_zothbot_url";
+const CODE_STORAGE_KEY = "python30days_code_v1";
+
+function readDayCode(dayId: number): string | undefined {
+  try {
+    const raw = localStorage.getItem(CODE_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.[String(dayId)] === "string"
+      ? parsed[String(dayId)]
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function AITutor({ lesson, externalPrompt, onClose }: AITutorProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
       source: "local",
-      content: `Hi! I'm your **Python Tutor** for **Day ${lesson.id}: ${lesson.title}**. Ask about syntax, paste an error message, or pick a quick prompt below — works offline right out of the box.`,
+      content: `Hi! I'm your **Offline Python Tutor** for **Day ${lesson.id}: ${lesson.title}**. Ask about syntax, paste an error message, or request a line-by-line walkthrough — works 100% offline with zero API keys.`,
     },
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
 
-  // Optional BYOK Gemini settings (never locks the tutor)
+  // Optional Tailscale / Local Zoth Bot OS bridge (off by default; zero blocking errors)
   const [showSettings, setShowSettings] = useState(false);
-  const [customApiKey, setCustomApiKey] = useState("");
+  const [zothBotEnabled, setZothBotEnabled] = useState(false);
+  const [zothBotUrl, setZothBotUrl] = useState(DEFAULT_ZOTH_BOT_URL);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -50,26 +71,26 @@ export function AITutor({ lesson, externalPrompt, onClose }: AITutorProps) {
 
   useEffect(() => {
     try {
-      const savedKey = localStorage.getItem(API_KEY_STORAGE);
-      if (savedKey) setCustomApiKey(savedKey);
+      setZothBotEnabled(localStorage.getItem(BOT_ENABLED_KEY) === "true");
+      const savedUrl = localStorage.getItem(BOT_URL_KEY);
+      if (savedUrl) setZothBotUrl(savedUrl);
     } catch {
       // Ignore storage access errors
     }
   }, []);
 
-  // Announce lesson change cleanly
   useEffect(() => {
     if (prevLessonIdRef.current !== lesson.id) {
       prevLessonIdRef.current = lesson.id;
       setMessages([
         {
           role: "assistant",
-          source: customApiKey ? "gemini" : "local",
-          content: `Switched to **Day ${lesson.id}: ${lesson.title}**. What would you like to explore or debug?`,
+          source: zothBotEnabled ? "zoth-bot" : "local",
+          content: `Switched to **Day ${lesson.id}: ${lesson.title}**. Ask for a hint, paste an error, or tap **Walk through today's code**.`,
         },
       ]);
     }
-  }, [lesson.id, lesson.title, customApiKey]);
+  }, [lesson.id, lesson.title, zothBotEnabled]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -77,16 +98,20 @@ export function AITutor({ lesson, externalPrompt, onClose }: AITutorProps) {
     }
   }, [messages, isTyping]);
 
-  const handleSaveKey = (key: string) => {
-    const trimmed = key.trim();
-    setCustomApiKey(trimmed);
+  const handleToggleZothBot = (enabled: boolean) => {
+    setZothBotEnabled(enabled);
     setStatusNotice(null);
     try {
-      if (trimmed) {
-        localStorage.setItem(API_KEY_STORAGE, trimmed);
-      } else {
-        localStorage.removeItem(API_KEY_STORAGE);
-      }
+      localStorage.setItem(BOT_ENABLED_KEY, String(enabled));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleUrlChange = (url: string) => {
+    setZothBotUrl(url);
+    try {
+      localStorage.setItem(BOT_URL_KEY, url.trim() || DEFAULT_ZOTH_BOT_URL);
     } catch {
       // Ignore storage error
     }
@@ -101,50 +126,30 @@ export function AITutor({ lesson, externalPrompt, onClose }: AITutorProps) {
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setIsTyping(true);
 
-    // If user configured an optional Gemini key, try Gemini first and fall back cleanly to Local Tutor
-    if (customApiKey) {
-      try {
-        const ai = new GoogleGenAI({ apiKey: customApiKey });
-        const prompt = `You are a concise, clear Python 3 tutor mentoring a learner on Day ${lesson.id}: ${lesson.title}.
-Lesson reference:
----
-${lesson.content}
----
-Learner question: "${userMessage}"
-Reply in concise Markdown with short code examples where helpful.`;
+    const currentCode = readDayCode(lesson.id);
 
-        let text: string | undefined;
-        try {
-          const res = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
-            contents: prompt,
-          });
-          text = res.text;
-        } catch {
-          const res = await ai.models.generateContent({
-            model: "gemini-2.0-flash",
-            contents: prompt,
-          });
-          text = res.text;
-        }
-
-        if (text) {
-          setMessages((prev) => [
-            ...prev,
-            { role: "assistant", content: text!, source: "gemini" },
-          ]);
-          setIsTyping(false);
-          return;
-        }
-      } catch {
-        setStatusNotice(
-          "Gemini API request failed — answered with the built-in Local Tutor instead."
-        );
+    // Optional online Zoth Bot OS relay when explicitly enabled; seamlessly falls back to Offline Tutor
+    if (zothBotEnabled && zothBotUrl.trim()) {
+      const remoteReply = await queryZothBotOS(
+        zothBotUrl,
+        userMessage,
+        lesson,
+        currentCode
+      );
+      if (remoteReply) {
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", content: remoteReply, source: "zoth-bot" },
+        ]);
+        setIsTyping(false);
+        return;
       }
+      setStatusNotice(
+        "Zoth Bot OS unreachable — answered instantly with the built-in Offline Tutor."
+      );
     }
 
-    // Deterministic local Python Tutor (zero API key, zero network errors)
-    const reply = generateLocalTutorReply(userMessage, lesson);
+    const reply = generateLocalTutorReply(userMessage, lesson, currentCode);
     setMessages((prev) => [
       ...prev,
       { role: "assistant", content: reply, source: "local" },
@@ -181,10 +186,12 @@ Reply in concise Markdown with short code examples where helpful.`;
             <p
               className={cn(
                 "text-[10px] font-mono font-semibold uppercase tracking-wider",
-                customApiKey ? "text-blue-700" : "text-emerald-700"
+                zothBotEnabled ? "text-blue-700" : "text-emerald-700"
               )}
             >
-              {customApiKey ? "Gemini BYOK + Local" : "Local Engine Ready"}
+              {zothBotEnabled
+                ? "Zoth Bot OS + Local Ready"
+                : "100% Offline Rule Engine"}
             </p>
           </div>
         </div>
@@ -193,7 +200,7 @@ Reply in concise Markdown with short code examples where helpful.`;
           <button
             type="button"
             onClick={() => setShowSettings((s) => !s)}
-            aria-label="Configure optional Gemini API key"
+            aria-label="Configure optional Zoth Bot OS bridge"
             aria-expanded={showSettings}
             className={cn(
               "p-2 min-w-[38px] min-h-[38px] rounded-xl transition-colors border flex items-center justify-center",
@@ -201,7 +208,7 @@ Reply in concise Markdown with short code examples where helpful.`;
                 ? "bg-slate-900 text-white border-slate-900"
                 : "text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-100"
             )}
-            title="Optional Gemini BYOK Settings"
+            title="Tutor Engine & Optional Zoth Bot OS Bridge"
           >
             <Settings size={16} aria-hidden="true" />
           </button>
@@ -219,13 +226,17 @@ Reply in concise Markdown with short code examples where helpful.`;
         </div>
       </div>
 
-      {/* Optional BYOK Settings Drawer */}
+      {/* Optional Zoth Bot OS Bridge Settings Drawer */}
       {showSettings && (
         <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3 shrink-0">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider font-mono">
-              <Key size={13} className="text-blue-600" aria-hidden="true" />
-              Optional Gemini API Key
+              {zothBotEnabled ? (
+                <Wifi size={13} className="text-blue-600" aria-hidden="true" />
+              ) : (
+                <WifiOff size={13} className="text-emerald-600" aria-hidden="true" />
+              )}
+              Tutor Connection Mode
             </h3>
             <button
               type="button"
@@ -238,40 +249,44 @@ Reply in concise Markdown with short code examples where helpful.`;
           </div>
 
           <p className="text-xs text-slate-600 leading-relaxed">
-            The built-in Local Tutor works with <strong>zero key required</strong>.
-            Optionally paste a personal Gemini API key (stored only in your browser)
-            for open-ended LLM explanations.
+            Built-in <strong>Offline Rule-Based Tutor</strong> works anywhere with zero
+            keys. Optionally connect to your local/Tailscale{" "}
+            <strong>Zoth Bot OS</strong> when online.
           </p>
 
-          <div className="flex gap-2">
+          <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+            <span className="text-xs font-semibold text-slate-800">
+              Enable Zoth Bot OS Relay (Online)
+            </span>
             <input
-              type="password"
-              value={customApiKey}
-              onChange={(e) => handleSaveKey(e.target.value)}
-              placeholder="AIzaSy... (optional)"
-              aria-label="Optional Gemini API key"
-              className="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-blue-600 font-mono"
+              type="checkbox"
+              checked={zothBotEnabled}
+              onChange={(e) => handleToggleZothBot(e.target.checked)}
+              className="w-4 h-4 accent-blue-600 rounded"
             />
-            {customApiKey && (
+          </label>
+
+          {zothBotEnabled && (
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={zothBotUrl}
+                onChange={(e) => handleUrlChange(e.target.value)}
+                placeholder={DEFAULT_ZOTH_BOT_URL}
+                aria-label="Zoth Bot OS endpoint URL"
+                className="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:border-blue-600 font-mono"
+              />
               <button
                 type="button"
-                onClick={() => handleSaveKey("")}
-                aria-label="Clear saved API key"
-                className="px-2.5 py-2 rounded-xl border border-slate-300 text-slate-600 hover:text-rose-700 hover:border-rose-300 bg-white"
+                onClick={() => handleUrlChange(DEFAULT_ZOTH_BOT_URL)}
+                aria-label="Reset Zoth Bot OS URL to default"
+                title="Reset to default Tailscale URL"
+                className="px-2.5 py-2 rounded-xl border border-slate-300 text-slate-600 hover:text-slate-900 bg-white"
               >
-                <Trash2 size={14} aria-hidden="true" />
+                <RotateCcw size={14} aria-hidden="true" />
               </button>
-            )}
-          </div>
-
-          <a
-            href="https://aistudio.google.com/app/apikey"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[11px] font-semibold text-blue-700 hover:underline inline-block"
-          >
-            Get a free Gemini key at Google AI Studio →
-          </a>
+            </div>
+          )}
         </div>
       )}
 
@@ -281,7 +296,7 @@ Reply in concise Markdown with short code examples where helpful.`;
         ref={scrollRef}
       >
         {statusNotice && (
-          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] text-sky-900">
             {statusNotice}
           </div>
         )}
@@ -331,7 +346,7 @@ Reply in concise Markdown with short code examples where helpful.`;
               <Bot size={14} aria-hidden="true" />
             </div>
             <div className="bg-slate-100 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs text-slate-500">
-              Thinking…
+              Analyzing…
             </div>
           </div>
         )}

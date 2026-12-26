@@ -6,6 +6,12 @@ import { CURRICULUM } from "../src/data/curriculum.ts";
 import { DAY_EXERCISES } from "../src/data/exercises.ts";
 import { runPythonCode } from "../src/lib/pythonSandbox.ts";
 import { generateLocalTutorReply, getQuickPrompts } from "../src/lib/pythonTutor.ts";
+import {
+  PYTHON_BUG_CHALLENGES,
+  XP_PER_BUG,
+  computeSideBySideDiff,
+  validateEditedFix,
+} from "../src/data/bugHuntData.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -189,5 +195,43 @@ test("SEO, AEO JSON-LD, Netlify config, icons, and open-access invariants pass",
     assert.doesNotMatch(content, /depay/i, `Found DePay reference in ${rel}`);
     assert.doesNotMatch(content, /Tutor Offline/, `Found blur-lock overlay in ${rel}`);
     assert.doesNotMatch(content, /backdrop-blur-\[2px\]/, `Found paywall/key blur in ${rel}`);
+  }
+});
+
+test("Wave 3 Bug-Hunt Lab has 15 validated Python 3 debugging challenges with diffs and +20 XP", () => {
+  assert.equal(PYTHON_BUG_CHALLENGES.length, 15);
+  assert.equal(XP_PER_BUG, 20);
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < PYTHON_BUG_CHALLENGES.length; i++) {
+    const bug = PYTHON_BUG_CHALLENGES[i];
+    assert.equal(bug.number, i + 1);
+    assert.ok(!seenIds.has(bug.id), `Duplicate bug id ${bug.id}`);
+    seenIds.add(bug.id);
+    assert.ok(bug.categoryChoices.includes(bug.category), `${bug.id} category missing from choices`);
+    assert.equal(bug.categoryChoices.length, 4);
+    assert.equal(bug.fixOptions.length, 3);
+    assert.equal(
+      bug.fixOptions.filter((o) => o.isCorrect).length,
+      1,
+      `${bug.id} must have exactly 1 correct fix option`
+    );
+
+    const brokenVerdict = validateEditedFix(bug, bug.buggyCode);
+    assert.equal(brokenVerdict.passed, false, `${bug.id} buggyCode must fail validator`);
+
+    const fixedVerdict = validateEditedFix(bug, bug.fixedCode);
+    assert.equal(
+      fixedVerdict.passed,
+      true,
+      `${bug.id} fixedCode failed validator: ${fixedVerdict.failedHints.join("; ")}`
+    );
+
+    const diff = computeSideBySideDiff(bug.buggyCode, bug.fixedCode);
+    assert.ok(
+      diff.some((r) => r.type === "added"),
+      `${bug.id} diff must show at least one added fix line`
+    );
+    assert.ok(bug.whyPythonDoesThis.length > 40);
   }
 });

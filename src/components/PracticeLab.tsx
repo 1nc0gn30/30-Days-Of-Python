@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Play,
   RotateCcw,
@@ -19,7 +19,23 @@ interface PracticeLabProps {
   quizAnswers: Record<string, number>;
   onSelectQuizAnswer: (questionId: string, optionIndex: number) => void;
   onAskTutor?: (prompt: string) => void;
+  onLabPassed?: (dayId: number) => void;
+  onCodeRun?: () => void;
 }
+
+const MOBILE_PYTHON_KEYS: { label: string; insert: string; cursorOffset?: number }[] = [
+  { label: "Tab", insert: "    " },
+  { label: "def", insert: "def fn():\n    ", cursorOffset: 6 },
+  { label: "for", insert: "for item in items:\n    ", cursorOffset: 8 },
+  { label: "if", insert: "if :\n    ", cursorOffset: 3 },
+  { label: "return", insert: "return " },
+  { label: "print()", insert: "print()", cursorOffset: 6 },
+  { label: "()", insert: "()", cursorOffset: 1 },
+  { label: "[]", insert: "[]", cursorOffset: 1 },
+  { label: ":", insert: ":" },
+  { label: "\"\"", insert: "\"\"", cursorOffset: 1 },
+  { label: "#", insert: "# " },
+];
 
 const CODE_STORAGE_KEY = "python30days_code_v1";
 
@@ -37,6 +53,8 @@ export function PracticeLab({
   quizAnswers,
   onSelectQuizAnswer,
   onAskTutor,
+  onLabPassed,
+  onCodeRun,
 }: PracticeLabProps) {
   const exercise = DAY_EXERCISES[dayId];
   const [code, setCode] = useState<string>(exercise?.starterCode ?? "");
@@ -45,6 +63,7 @@ export function PracticeLab({
     passed: boolean;
     message: string;
   } | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!exercise) return;
@@ -72,6 +91,7 @@ export function PracticeLab({
   const handleRun = () => {
     const res = runPythonCode(code);
     setResult(res);
+    onCodeRun?.();
     return res;
   };
 
@@ -123,8 +143,9 @@ export function PracticeLab({
 
     setCheckStatus({
       passed: true,
-      message: `Task verified! Your Day ${dayId} code ran cleanly in ${res.durationMs}ms.`,
+      message: `Task verified! Your Day ${dayId} code ran cleanly in ${res.durationMs}ms (+25 XP).`,
     });
+    onLabPassed?.(dayId);
   };
 
   const handleReset = () => {
@@ -155,6 +176,20 @@ export function PracticeLab({
         target.selectionStart = target.selectionEnd = start + 4;
       });
     }
+  };
+
+  const handleQuickInsert = (snippet: string, cursorOffset?: number) => {
+    const el = editorRef.current;
+    const start = el ? el.selectionStart : code.length;
+    const end = el ? el.selectionEnd : code.length;
+    const next = code.slice(0, start) + snippet + code.slice(end);
+    updateCode(next);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = start + (cursorOffset ?? snippet.length);
+      el.selectionStart = el.selectionEnd = pos;
+    });
   };
 
   const correctCount = exercise.quiz.filter(
@@ -241,12 +276,35 @@ export function PracticeLab({
           )}
         </div>
 
+        {/* Quick-Insert Mobile Coding Bar */}
+        <div
+          role="toolbar"
+          aria-label="Python quick-insert keys"
+          className="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center gap-1.5 overflow-x-auto custom-scrollbar"
+        >
+          <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+            Keys
+          </span>
+          {MOBILE_PYTHON_KEYS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleQuickInsert(item.insert, item.cursorOffset)}
+              className="shrink-0 min-h-[36px] min-w-[38px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-blue-600 text-slate-100 border border-slate-700 font-mono text-xs font-semibold transition-colors"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         {/* Code Editor */}
         <div className="bg-slate-950 p-3 sm:p-4">
           <label htmlFor={`python-editor-day-${dayId}`} className="sr-only">
             Python code editor for Day {dayId}
           </label>
           <textarea
+            ref={editorRef}
             id={`python-editor-day-${dayId}`}
             value={code}
             onChange={(e) => updateCode(e.target.value)}

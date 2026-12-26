@@ -7,16 +7,30 @@ import {
   Search,
   Terminal,
   RotateCcw,
+  Download,
+  Flame,
+  Zap,
   X,
+  BookMarked,
+  Bug,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+
+export type WorkspaceView = "lesson" | "drill" | "bughunt" | "cheatsheet";
 
 interface SidebarProps {
   currentDay: number;
   setCurrentDay: (day: number) => void;
+  workspaceView: WorkspaceView;
+  setWorkspaceView: (view: WorkspaceView) => void;
+  dueDrillCount: number;
+  solvedBugsCount: number;
   completedDays: number[];
   quizCorrectTotal: number;
+  totalXp: number;
+  streakDays: number;
   onOpenSetupGuide: () => void;
+  onExportProgress: () => void;
   onResetProgress: () => void;
 }
 
@@ -32,14 +46,22 @@ const PHASE_ORDER: CurriculumPhase[] = [
 export function Sidebar({
   currentDay,
   setCurrentDay,
+  workspaceView,
+  setWorkspaceView,
+  dueDrillCount,
+  solvedBugsCount,
   completedDays,
   quizCorrectTotal,
+  totalXp,
+  streakDays,
   onOpenSetupGuide,
+  onExportProgress,
   onResetProgress,
 }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [exportedFlash, setExportedFlash] = useState(false);
 
   const progress = Math.round((completedDays.length / CURRICULUM.length) * 100);
 
@@ -98,6 +120,93 @@ export function Sidebar({
               Open-Access Interactive Course
             </p>
           </div>
+        </div>
+
+        {/* XP & Streak Pills */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-2.5 py-2 flex items-center gap-2">
+            <Zap size={14} className="text-yellow-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[10px] font-mono uppercase text-slate-400 leading-none">XP</p>
+              <p className="text-xs font-mono font-bold text-white mt-0.5">{totalXp}</p>
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-2.5 py-2 flex items-center gap-2">
+            <Flame size={14} className="text-orange-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[10px] font-mono uppercase text-slate-400 leading-none">Streak</p>
+              <p className="text-xs font-mono font-bold text-white mt-0.5">
+                {streakDays} {streakDays === 1 ? "day" : "days"}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Daily Pocket Tools */}
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWorkspaceView("drill")}
+              className={cn(
+                "min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors",
+                workspaceView === "drill"
+                  ? "bg-yellow-400 text-slate-950 border-yellow-300"
+                  : "bg-slate-950/80 hover:bg-slate-800 text-yellow-300 border-slate-700/80"
+              )}
+            >
+              <Zap size={13} aria-hidden="true" />
+              <span>5m Drill</span>
+              {dueDrillCount > 0 && (
+                <span
+                  className={cn(
+                    "px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold",
+                    workspaceView === "drill"
+                      ? "bg-slate-950/20 text-slate-950"
+                      : "bg-yellow-400/20 text-yellow-200"
+                  )}
+                >
+                  {dueDrillCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceView("cheatsheet")}
+              className={cn(
+                "min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors",
+                workspaceView === "cheatsheet"
+                  ? "bg-sky-400 text-slate-950 border-sky-300"
+                  : "bg-slate-950/80 hover:bg-slate-800 text-sky-300 border-slate-700/80"
+              )}
+            >
+              <BookMarked size={13} aria-hidden="true" />
+              <span>Cheat Sheet</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWorkspaceView("bughunt")}
+            className={cn(
+              "w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors",
+              workspaceView === "bughunt"
+                ? "bg-rose-400 text-slate-950 border-rose-300"
+                : "bg-slate-950/80 hover:bg-slate-800 text-rose-300 border-slate-700/80"
+            )}
+          >
+            <Bug size={13} aria-hidden="true" />
+            <span>Bug Hunt Lab</span>
+            <span
+              className={cn(
+                "px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold",
+                workspaceView === "bughunt"
+                  ? "bg-slate-950/20 text-slate-950"
+                  : "bg-rose-400/20 text-rose-200"
+              )}
+            >
+              {solvedBugsCount}/15
+            </span>
+          </button>
         </div>
 
         {/* Progress Bar */}
@@ -203,7 +312,7 @@ export function Sidebar({
               </p>
               {items.map((lesson) => {
                 const isCompleted = completedDays.includes(lesson.id);
-                const isActive = currentDay === lesson.id;
+                const isActive = workspaceView === "lesson" && currentDay === lesson.id;
 
                 return (
                   <button
@@ -265,14 +374,29 @@ export function Sidebar({
 
       {/* Bottom Utility Actions */}
       <div className="p-3 border-t border-slate-800 bg-slate-950/60 shrink-0 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={onOpenSetupGuide}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors"
           >
             <Terminal size={14} className="text-yellow-400" aria-hidden="true" />
-            Local Setup
+            Setup
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onExportProgress();
+              setExportedFlash(true);
+              setTimeout(() => setExportedFlash(false), 1800);
+            }}
+            aria-label="Export progress as JSON"
+            title="Export progress JSON"
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition-colors"
+          >
+            <Download size={14} aria-hidden="true" />
+            {exportedFlash ? "Saved" : "Export"}
           </button>
 
           {!confirmReset ? (
@@ -280,7 +404,7 @@ export function Sidebar({
               type="button"
               onClick={() => setConfirmReset(true)}
               aria-label="Reset learning progress"
-              className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium text-slate-400 hover:text-rose-300 hover:bg-slate-800 border border-slate-800 transition-colors"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-medium text-slate-400 hover:text-rose-300 hover:bg-slate-800 border border-slate-800 transition-colors"
               title="Reset saved progress"
             >
               <RotateCcw size={14} aria-hidden="true" />
@@ -293,9 +417,9 @@ export function Sidebar({
                 setConfirmReset(false);
               }}
               onBlur={() => setConfirmReset(false)}
-              className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
             >
-              Confirm Reset
+              Confirm
             </button>
           )}
         </div>
